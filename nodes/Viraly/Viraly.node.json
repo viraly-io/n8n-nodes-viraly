@@ -1,0 +1,14 @@
+{
+  "node": "n8n-nodes-base.viraly",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": ["Marketing", "Communication"],
+  "resources": {
+    "credentialDocumentation": [
+      { "url": "https://viraly.io/docs/n8n-integration" }
+    ],
+    "primaryDocumentation": [
+      { "url": "https://viraly.io/docs/n8n-integration" }
+    ]
+  }
+}

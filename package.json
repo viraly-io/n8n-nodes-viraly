@@ -1,0 +1,78 @@
+{
+  "name": "n8n-nodes-viraly",
+  "version": "0.1.2",
+  "description": "n8n community node for Viraly — social media management, scheduling, and analytics across 10 platforms.",
+  "keywords": [
+    "n8n-community-node-package",
+    "viraly",
+    "social-media",
+    "scheduling",
+    "publishing",
+    "analytics",
+    "instagram",
+    "facebook",
+    "twitter",
+    "linkedin",
+    "tiktok",
+    "pinterest",
+    "youtube",
+    "threads",
+    "bluesky",
+    "mastodon"
+  ],
+  "license": "MIT",
+  "homepage": "https://viraly.io",
+  "author": {
+    "name": "Viraly",
+    "email": "support@viraly.io",
+    "url": "https://viraly.io"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/viraly-io/n8n-nodes-viraly.git"
+  },
+  "bugs": {
+    "url": "https://github.com/viraly-io/n8n-nodes-viraly/issues"
+  },
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc && gulp build:icons",
+    "dev": "tsc --watch",
+    "format": "prettier nodes credentials --write",
+    "lint": "eslint nodes credentials --ext .ts",
+    "lintfix": "eslint nodes credentials --ext .ts --fix",
+    "prepublishOnly": "npm run build && npm run lint",
+    "test": "echo \"no tests yet\" && exit 0"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.10",
+    "pnpm": ">=9.1"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/ViralyOAuth2Api.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Viraly/Viraly.node.js",
+      "dist/nodes/ViralyTrigger/ViralyTrigger.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@typescript-eslint/parser": "~7.15.0",
+    "eslint": "^8.57.0",
+    "eslint-plugin-n8n-nodes-base": "^1.16.0",
+    "gulp": "^4.0.2",
+    "n8n-core": "*",
+    "n8n-workflow": "*",
+    "prettier": "^3.3.2",
+    "typescript": "~5.5.0"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}
