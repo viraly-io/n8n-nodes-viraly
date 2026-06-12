@@ -6,7 +6,9 @@ import {
 	INodePropertyOptions,
 	IN8nHttpFullResponse,
 	IDataObject,
+	NodeOperationError,
 } from 'n8n-workflow';
+import { DateTime } from 'luxon';
 
 /**
  * Load the tenant's social sets as dropdown options for the `socialSetId` field.
@@ -108,6 +110,74 @@ export async function buildCreatePostBody(
 		delete cleaned.scheduledAt;
 	}
 
+	// Normalise scheduledAt to a UTC ISO string ('Z' suffix). The n8n dateTime
+	// picker and expression values can produce naive or offset-bearing strings,
+	// which the Viraly API rejects — it expects UTC. Offset/Z values convert
+	// exactly; naive wall-clock values are interpreted in the request's own
+	// `timezone` field (NOT the n8n host zone, which the user can't see).
+	if (cleaned.scheduledAt !== undefined) {
+		const raw = String(cleaned.scheduledAt);
+		const zone = typeof cleaned.timezone === 'string' && cleaned.timezone !== '' ? cleaned.timezone : 'UTC';
+		let parsed = DateTime.fromISO(raw, { zone, setZone: true });
+		if (!parsed.isValid) {
+			// Non-ISO expression output (e.g. RFC 2822, JS Date toString) — fall
+			// back to the JS parser, which always carries an explicit zone here.
+			const fallback = new Date(raw);
+			if (Number.isNaN(fallback.getTime())) {
+				throw new NodeOperationError(
+					this.getNode(),
+					`"Scheduled At" is not a valid date/time: "${raw}"`,
+				);
+			}
+			parsed = DateTime.fromJSDate(fallback);
+		}
+		cleaned.scheduledAt = parsed.toUTC().toJSDate().toISOString();
+	}
+
 	requestOptions.body = cleaned;
+	return requestOptions;
+}
+
+/**
+ * Pre-send hook for post:list — normalises the Start/End Date query params to
+ * the yyyy-MM-dd format the API expects, and fails fast with a clear error for
+ * missing or unparseable input (the API requires both parameters).
+ */
+export async function normalizePostListDates(
+	this: IExecuteSingleFunctions,
+	requestOptions: IHttpRequestOptions,
+): Promise<IHttpRequestOptions> {
+	const qs = (requestOptions.qs ?? {}) as IDataObject;
+
+	for (const [property, label] of [
+		['startDate', 'Start Date'],
+		['endDate', 'End Date'],
+	] as const) {
+		const raw = qs[property];
+		const value = raw === undefined || raw === null ? '' : String(raw).trim();
+		if (value === '') {
+			throw new NodeOperationError(
+				this.getNode(),
+				`"${label}" is required and must be a date in YYYY-MM-DD format`,
+			);
+		}
+
+		// Already in the expected format — pass through untouched.
+		if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+			qs[property] = value;
+			continue;
+		}
+
+		const parsed = new Date(value);
+		if (Number.isNaN(parsed.getTime())) {
+			throw new NodeOperationError(
+				this.getNode(),
+				`"${label}" is not a valid date: "${value}". Use YYYY-MM-DD.`,
+			);
+		}
+		qs[property] = parsed.toISOString().slice(0, 10);
+	}
+
+	requestOptions.qs = qs;
 	return requestOptions;
 }

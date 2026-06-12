@@ -39,12 +39,15 @@ async function fetchForEvent(
 ): Promise<IDataObject[]> {
 	if (event === 'newSubscriber') {
 		const biolinkId = this.getNodeParameter('biolinkId') as string;
-		return (await this.helpers.requestWithAuthentication.call(this, 'viralyOAuth2Api', {
+		// The subscribers endpoint returns a paginated envelope
+		// ({ items, total, page, pageSize }), not a bare array — unwrap it.
+		const res = (await this.helpers.requestWithAuthentication.call(this, 'viralyOAuth2Api', {
 			method: 'GET',
 			url: `${VIRALY_API}/api/platforms/biolinks/${encodeURIComponent(biolinkId)}/subscribers`,
 			qs: { page: 1, pageSize: 50 },
 			json: true,
-		})) as IDataObject[];
+		})) as IDataObject;
+		return (res.items as IDataObject[] | undefined) ?? [];
 	}
 
 	if (event === 'newChannel') {
@@ -87,10 +90,13 @@ async function fetchForEvent(
  * a per-tenant outbound webhook endpoint for the Platform API. n8n's
  * scheduler ticks this `poll()` method every N minutes (user-configurable).
  *
- * Dedup is handled per workflow via `this.getWorkflowStaticData('node').lastSeen`.
- * We store the maximum dedup timestamp seen so far and on each poll return
- * only items strictly newer than it.
+ * Dedup is handled per workflow via `this.getWorkflowStaticData('node').seenKeys`,
+ * a bounded FIFO list of `${id}:${status}` keys. Keying on ID (rather than a
+ * scheduledAt high-water mark) means out-of-order publishes/schedules still
+ * fire, items without a timestamp are not dropped, and a post re-entering a
+ * different state (e.g. Scheduled -> Published) triggers the matching event.
  */
+const MAX_SEEN_KEYS = 2000;
 export class ViralyTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Viraly Trigger',
@@ -185,39 +191,54 @@ export class ViralyTrigger implements INodeType {
 	async poll(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
 		const event = this.getNodeParameter('event') as PollEvent;
 		const staticData = this.getWorkflowStaticData('node');
-		const lastSeen = (staticData.lastSeen as string | undefined) ?? '';
+		const seenKeys = (staticData.seenKeys as string[] | undefined) ?? [];
+		const seen = new Set(seenKeys);
+		// Upgrading from the legacy scheduledAt/createdAt high-water mark: its
+		// presence means this workflow already processed the current window, so
+		// seed the key set from this poll WITHOUT emitting — otherwise the first
+		// post-upgrade poll would re-fire every item in the fetch window.
+		const seedOnly = staticData.lastSeen !== undefined && seenKeys.length === 0;
+		delete staticData.lastSeen;
 
 		const items = await fetchForEvent.call(this, event);
 		if (!Array.isArray(items) || items.length === 0) {
 			return null;
 		}
 
-		const dedupKey =
-			event === 'newSubscriber' || event === 'newChannel' ? 'createdAt' : 'scheduledAt';
+		// Post events share the same id across status transitions, so include
+		// the watched status in the key; for the other events the id suffices
+		// but the event name keeps keys distinct if the user switches events.
+		const keySuffix =
+			event === 'newSubscriber' || event === 'newChannel' ? event : EVENT_TO_POST_STATUS[event];
 
-		const fresh = lastSeen
-			? items.filter((i) => {
-					const v = i[dedupKey] as string | undefined;
-					return typeof v === 'string' && v > lastSeen;
-				})
-			: items;
+		const fresh: IDataObject[] = [];
+		for (const item of items) {
+			const key = `${String(item.id ?? JSON.stringify(item))}:${keySuffix}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			seenKeys.push(key);
+			fresh.push(item);
+		}
 
-		if (fresh.length === 0) {
+		// Bound the dedup memory (FIFO eviction). Evicted items can only re-fire
+		// if they re-enter the fetch window after ~2000 newer items, which is
+		// well outside the 30-day window in practice.
+		if (seenKeys.length > MAX_SEEN_KEYS) {
+			seenKeys.splice(0, seenKeys.length - MAX_SEEN_KEYS);
+		}
+		staticData.seenKeys = seenKeys;
+
+		if (seedOnly || fresh.length === 0) {
 			return null;
 		}
 
-		const maxSeen = fresh.reduce<string>((acc, i) => {
-			const v = (i[dedupKey] as string | undefined) ?? '';
-			return v > acc ? v : acc;
-		}, lastSeen);
-
-		staticData.lastSeen = maxSeen;
-
 		// Emit newest-first (reverse chronological), matching the Zapier/Make behaviour.
+		const sortKey =
+			event === 'newSubscriber' || event === 'newChannel' ? 'createdAt' : 'scheduledAt';
 		const sorted = [...fresh].sort((a, b) => {
-			const av = (a[dedupKey] as string | undefined) ?? '';
-			const bv = (b[dedupKey] as string | undefined) ?? '';
-			return av < bv ? 1 : av > bv ? -1 : 0;
+			const at = Date.parse((a[sortKey] as string | undefined) ?? '') || 0;
+			const bt = Date.parse((b[sortKey] as string | undefined) ?? '') || 0;
+			return bt - at;
 		});
 
 		return [this.helpers.returnJsonArray(sorted)];

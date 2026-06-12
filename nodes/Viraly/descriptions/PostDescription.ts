@@ -1,5 +1,5 @@
 import { INodeProperties } from 'n8n-workflow';
-import { buildCreatePostBody, returnRawBody } from '../helpers';
+import { buildCreatePostBody, normalizePostListDates, returnRawBody } from '../helpers';
 
 const showForPost = { resource: ['post'] };
 
@@ -62,6 +62,7 @@ export const postOperations: INodeProperties[] = [
 						method: 'GET',
 						url: '/api/platforms/posts',
 					},
+					send: { preSend: [normalizePostListDates] },
 					output: { postReceive: [returnRawBody] },
 				},
 			},
@@ -236,6 +237,7 @@ export const postFields: INodeProperties[] = [
 		name: 'startDate',
 		type: 'string',
 		default: '',
+		required: true,
 		placeholder: 'YYYY-MM-DD',
 		description: 'Only return posts with scheduledAt on or after this date',
 		displayOptions: { show: { resource: ['post'], operation: ['list'] } },
@@ -246,6 +248,7 @@ export const postFields: INodeProperties[] = [
 		name: 'endDate',
 		type: 'string',
 		default: '',
+		required: true,
 		placeholder: 'YYYY-MM-DD',
 		description: 'Only return posts with scheduledAt on or before this date',
 		displayOptions: { show: { resource: ['post'], operation: ['list'] } },
