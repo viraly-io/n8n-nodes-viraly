@@ -193,6 +193,23 @@ export const postFields: INodeProperties[] = [
 		routing: { send: { type: 'body', property: 'timezone' } },
 	},
 	{
+		displayName: 'Post Type',
+		name: 'postType',
+		type: 'options',
+		options: [
+			{ name: 'Default (Feed, or Keep Current on Update)', value: '' },
+			{ name: 'Feed', value: 'Feed' },
+			{ name: 'Reel (Facebook/Instagram)', value: 'Reel' },
+			{ name: 'Short (YouTube)', value: 'Short' },
+			{ name: 'Story (Facebook/Instagram)', value: 'Story' },
+		],
+		default: '',
+		description:
+			'Placement of the post. Reels and Stories are supported on Facebook and Instagram, Shorts on YouTube; other platforms are feed only. The default creates a feed post and keeps the existing placement when updating.',
+		displayOptions: { show: showForCreateOrUpdate },
+		routing: { send: { type: 'body', property: 'postType' } },
+	},
+	{
 		displayName: 'Pinterest Board ID',
 		name: 'boardId',
 		type: 'string',
