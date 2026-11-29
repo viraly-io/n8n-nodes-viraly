@@ -1,0 +1,56 @@
+name: Publish to npm
+
+# This repository is the public mirror of viraly-io/viraly-integrations n8n/. The mirror workflow there
+# commits the sources and pushes a tag X.Y.Z; that tag publishes n8n-nodes-viraly X.Y.Z here.
+#
+# npm trusted publishing (OIDC): no npm token exists anywhere. npm accepts the publish only from this
+# file in this repository, and adds a provenance statement, which n8n requires of verified community
+# nodes since 2026-05-01. The npm environment holds the publish for a maintainer's approval.
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: npm with trusted publishing
+        run: npm install -g npm@11.21.2 && npm --version
+      - name: The tag names the package version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME but package.json says $version"; exit 1; }
+          if npm view "n8n-nodes-viraly@$version" version >/dev/null 2>&1; then
+            echo "::error::n8n-nodes-viraly@$version is already on npm"; exit 1
+          fi
+      - name: Install, build, lint
+        run: |
+          npm ci
+          npm run build
+          npm run lint
+      - name: No runtime dependencies (n8n verified-node rule)
+        run: |
+          deps=$(node -p "Object.keys(require('./package.json').dependencies || {}).join(' ')")
+          [ -z "$deps" ] || { echo "::error::runtime dependencies are not allowed: $deps"; exit 1; }
+      - name: Publish
+        run: npm publish --provenance --access public
+      - name: n8n's community package scan
+        # Scans the version just published, as n8n's review does.
+        run: npx -y @n8n/scan-community-package@0.45.0 "n8n-nodes-viraly@$GITHUB_REF_NAME"
